@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const VERSION: &str = "1.2.2";
+pub const VERSION: &str = "1.2.3";
 pub const PLUGIN_ID: &str = "omarchy-iprotate";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +123,7 @@ pub struct Config {
     pub plugin_state_file: PathBuf,
     pub sites_state_file: PathBuf,
     pub sites_paused_file: PathBuf,
+    pub schedule_file: PathBuf,
     pub site_policy_file: PathBuf,
     pub site_proxy_unit: String,
     pub site_proxy_port: u16,
@@ -707,6 +708,7 @@ impl Config {
             plugin_state_file: state_dir.join("excluded-plugins"),
             sites_state_file: state_dir.join("chrome-sites"),
             sites_paused_file: state_dir.join("chrome-sites-paused"),
+            schedule_file: state_dir.join("auto-rotate"),
             site_policy_file: env_nonempty("WARP_SITE_POLICY_FILE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from(crate::sites::SITE_POLICY_FILE)),

@@ -8,6 +8,7 @@ pub mod history;
 pub mod install;
 pub mod plugins;
 pub mod policy;
+pub mod schedule;
 pub mod site_icons;
 pub mod sites;
 pub mod status;

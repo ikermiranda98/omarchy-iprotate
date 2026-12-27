@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 
 use crate::bypass::{launcher_state, LauncherState};
 use crate::config::{which, Ctx, VERSION};
+use crate::schedule::Repeat;
 use crate::util::{
     clean_browser, clean_icon, clean_text, now_epoch, run_capture, valid_app_id, valid_plugin_id,
     Error,
@@ -24,6 +25,14 @@ const ACTION_TIMEOUT: u64 = 240;
 /// update can take its launcher away for a moment.
 const UNINSTALLED_AFTER: Duration = Duration::from_secs(60);
 const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// A scheduled rotation waits for WARP to have been connected this long, so it
+/// never runs while the network is coming back (at login or after sleeping).
+const STEADY_FOR: Duration = Duration::from_secs(20);
+/// Wait before asking again when a scheduled rotation could not start.
+const SCHEDULE_RETRY: Duration = Duration::from_secs(10);
+/// Nobody is watching a scheduled rotation: it settles for a range used earlier
+/// today after a few reconnections, and never registers the device again.
+const SCHEDULED_ENV: [(&str, &str); 2] = [("TRIES", "3"), ("DEEP_COOLDOWN", "9999999999")];
 const MAX_APPS: usize = 500;
 const MAX_TEXT: usize = 160;
 const MAX_DETAIL: usize = 360;
@@ -111,6 +120,69 @@ struct Runner {
     setup: crate::sysfiles::SetupCheck,
     missing_since: HashMap<String, Instant>,
     failed_at: HashMap<String, Instant>,
+    timer: ScheduleTimer,
+}
+
+/// What the scheduled rotation remembers between checks.
+struct ScheduleTimer {
+    turn: crate::schedule::Turn,
+    checked: Instant,
+    checked_at: i64,
+    last_sent: String,
+    /// When the next one is due, as of the last check.
+    next: i64,
+    /// Whether WARP is switched on, and when it was switched on if seen.
+    powered: Option<bool>,
+    powered_at: i64,
+    connected_since: Option<Instant>,
+    /// Last scheduled attempt, which may have failed without leaving a result.
+    tried_at: i64,
+    hold_until: Option<Instant>,
+}
+
+impl ScheduleTimer {
+    fn new() -> Self {
+        ScheduleTimer {
+            turn: Default::default(),
+            checked: Instant::now(),
+            checked_at: now_epoch(),
+            last_sent: String::new(),
+            next: 0,
+            powered: None,
+            powered_at: 0,
+            connected_since: None,
+            tried_at: 0,
+            hold_until: None,
+        }
+    }
+
+    fn see_status(&mut self, data: &Map<String, Value>) {
+        let powered = truthy(data.get("service_active"));
+        if powered && self.powered == Some(false) {
+            self.powered_at = now_epoch();
+        }
+        self.powered = Some(powered);
+        if !truthy(data.get("warp_connected")) {
+            self.connected_since = None;
+        } else if self.connected_since.is_none() {
+            self.connected_since = Some(Instant::now());
+        }
+    }
+
+    /// The monotonic clock stops while the computer sleeps, so the connection
+    /// seen before has to prove itself again.
+    fn see_clock(&mut self) {
+        let slept = now_epoch() - self.checked_at - self.checked.elapsed().as_secs() as i64;
+        if slept > 5 {
+            self.connected_since = None;
+        }
+        self.checked = Instant::now();
+        self.checked_at = now_epoch();
+    }
+
+    fn steady(&self) -> bool {
+        self.connected_since.is_some_and(|t| t.elapsed() >= STEADY_FOR)
+    }
 }
 
 impl Runner {
@@ -125,6 +197,7 @@ impl Runner {
             setup: Default::default(),
             missing_since: HashMap::new(),
             failed_at: HashMap::new(),
+            timer: ScheduleTimer::new(),
         }
     }
 
@@ -196,11 +269,21 @@ impl Runner {
     }
 
     fn run(&self, args: &[String], timeout_secs: u64) -> Result<crate::util::RunResult, RunError> {
+        self.run_with(args, timeout_secs, &[])
+    }
+
+    fn run_with(
+        &self,
+        args: &[String],
+        timeout_secs: u64,
+        extra_env: &[(&str, &str)],
+    ) -> Result<crate::util::RunResult, RunError> {
         let script = match self.find_script() {
             Some(s) => s,
             None => return Err(RunError::NotFound),
         };
-        let envs = [("WARP_ROTATE_NO_TTY", "1")];
+        let mut envs = vec![("WARP_ROTATE_NO_TTY", "1")];
+        envs.extend_from_slice(extra_env);
         let res = run_capture(&script, args, Duration::from_secs(timeout_secs), &envs);
         match res {
             Ok(r) => {
@@ -391,6 +474,7 @@ impl Runner {
             data.insert("fast".to_string(), Value::Bool(false));
         }
         data.insert("setup".to_string(), Value::String(self.setup_state().to_string()));
+        self.timer.see_status(&data);
         self.prev_status = data.clone();
         self.clear_error();
         Some(Value::Object(data))
@@ -678,6 +762,19 @@ impl Runner {
         timeout_secs: u64,
         full_status: bool,
     ) {
+        self.run_action_with(action, target, args, timeout_secs, full_status, &[]);
+    }
+
+    /// Returns "" when it worked, else "busy" or "failed".
+    fn run_action_with(
+        &mut self,
+        action: &str,
+        target: &str,
+        args: &[String],
+        timeout_secs: u64,
+        full_status: bool,
+        extra_env: &[(&str, &str)],
+    ) -> &'static str {
         emit_event(
             "busy",
             &[
@@ -685,7 +782,7 @@ impl Runner {
                 ("action", jstr(action)),
             ],
         );
-        let error = match self.run(args, timeout_secs) {
+        let error = match self.run_with(args, timeout_secs, extra_env) {
             Ok(r) if r.success => "",
             Ok(r) if r.stderr.contains("ya hay otra instancia") => "busy",
             _ => "failed",
@@ -707,6 +804,101 @@ impl Runner {
             ],
         );
         emit_event("busy", &[("active", "false".to_string())]);
+        error
+    }
+
+    /// When the next scheduled rotation is due, or 0 when none is: it is off,
+    /// or WARP is switched off and rotating would switch it on.
+    fn next_scheduled(&self, schedule: &crate::schedule::Schedule) -> i64 {
+        if schedule.repeat == Repeat::Off || self.timer.powered != Some(true) {
+            return 0;
+        }
+        let result_at = self.rotation_result().map(|(_, at)| at).unwrap_or(0);
+        let marks = [
+            self.last_rotate_at(),
+            result_at,
+            self.timer.powered_at,
+            self.timer.tried_at,
+        ];
+        schedule.next_at(&marks, now_epoch())
+    }
+
+    /// Emits the scheduled rotation when it changed.
+    fn emit_schedule(&mut self) -> i64 {
+        let schedule = crate::schedule::load(&self.ctx);
+        let next = self.next_scheduled(&schedule);
+        self.timer.next = next;
+        let data = format!(
+            "{{\"repeat\":{},\"minutes\":{},\"next\":{}}}",
+            jstr(schedule.repeat.name()), schedule.minutes, next
+        );
+        if data != self.timer.last_sent {
+            emit_event("schedule", &[("data", data.clone())]);
+            self.timer.last_sent = data;
+        }
+        next
+    }
+
+    fn set_schedule(&mut self, repeat: Repeat, minutes: i64) {
+        let saved = crate::schedule::save(&self.ctx, repeat, minutes, now_epoch());
+        emit_event(
+            "action-result",
+            &[
+                ("action", jstr("schedule")),
+                ("target", jstr("")),
+                ("error", jstr(if saved.is_ok() { "" } else { "failed" })),
+            ],
+        );
+        self.emit_schedule();
+    }
+
+    /// Checks once a second whether a scheduled rotation is due and runs it;
+    /// more often in the last second, to keep up with the counter on screen.
+    /// Returns whether it tried to rotate.
+    fn tick_schedule(&mut self) -> bool {
+        let close = (0..=1).contains(&(self.timer.next - now_epoch()));
+        let every = Duration::from_millis(if close { 100 } else { 1000 });
+        if self.timer.checked.elapsed() < every {
+            return false;
+        }
+        self.timer.see_clock();
+        let next = self.emit_schedule();
+        if next == 0
+            || now_epoch() < next
+            || self.timer.hold_until.is_some_and(|t| Instant::now() < t)
+            || self.rotating_active()
+            || !self.timer.turn.take(&self.ctx)
+        {
+            return false;
+        }
+        // The last status may be seconds old: ask again before touching WARP.
+        self.timer.hold_until = Some(Instant::now() + SCHEDULE_RETRY);
+        let Some(data) = self.fetch_status(true) else { return false };
+        self.emit_status(true, data);
+        if self.timer.powered != Some(true) || !self.timer.steady() {
+            return false;
+        }
+        let schedule = crate::schedule::load(&self.ctx);
+        let before = self.rotation_result();
+        let error = self.run_action_with("rotate", "", &[], ACTION_TIMEOUT, true, &SCHEDULED_ENV);
+        self.timer.hold_until = Some(Instant::now() + SCHEDULE_RETRY);
+        if error == "busy" {
+            // Another change was running; it is tried again shortly.
+            return true;
+        }
+        self.timer.tried_at = now_epoch();
+        if error.is_empty() {
+            // One that failed did not give a new IP, so it stays for the next turn.
+            let _ = crate::schedule::finish(&self.ctx, schedule);
+        }
+        if self.rotation_result() == before {
+            emit_event(
+                "rotation",
+                &[("ok", "false".to_string()), ("at", now_epoch().to_string())],
+            );
+        }
+        self.emit_schedule();
+        true
     }
 
     fn handle(&mut self, message: &Map<String, Value>) -> Result<bool, String> {
@@ -746,6 +938,14 @@ impl Runner {
                     self.run_action("on", "", &["--on".to_string()], 120, true);
                 } else {
                     self.run_action("off", "", &["--off".to_string()], 120, true);
+                }
+            }
+            "set-schedule" => {
+                let repeat = Repeat::parse(value_as_str(message.get("repeat")));
+                let minutes = message.get("minutes").and_then(Value::as_i64);
+                match (repeat, minutes) {
+                    (Some(repeat), Some(minutes)) => self.set_schedule(repeat, minutes),
+                    _ => self.set_error("invalid-schedule"),
                 }
             }
             "add-site" => {
@@ -940,6 +1140,7 @@ pub fn run_daemon(ctx: Ctx) -> i32 {
         runner.emit_apps(items);
     }
     runner.emit_sites();
+    runner.emit_schedule();
 
     let mut last_rotating = runner.rotating_active();
     emit_event(
@@ -1006,6 +1207,14 @@ pub fn run_daemon(ctx: Ctx) -> i32 {
                         FAST_BACKGROUND
                     };
                     next_fast = now_secs() + interval;
+                }
+                if runner.tick_schedule() {
+                    sync_rotating(
+                        &runner,
+                        &mut last_rotating,
+                        &mut last_result,
+                        &mut last_rotated,
+                    );
                 }
                 continue;
             } else {

@@ -37,12 +37,14 @@ Item {
       : Style.normalFillFor(root.foreground, root.accent)
     borderSpec: Border.controlSpec(root.position > 0 ? "selected" : "normal", root.foreground, root.accent)
 
-    // Marks for the positions the knob is not on.
+    // Marks for the positions the knob is not on: under it, one would show
+    // through while the switch is dimmed.
     Repeater {
       model: 3
       delegate: Rectangle {
         required property int index
         readonly property bool hot: root.hoveredPosition === index
+        visible: root.position !== index
         width: hot ? Style.space(6) : Style.space(4)
         height: width
         radius: root.rounded ? width / 2 : 0

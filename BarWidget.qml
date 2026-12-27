@@ -117,6 +117,17 @@ BarWidget {
     id: backend
   }
 
+  ScheduleClock {
+    id: clock
+    on: backend.scheduleRepeat !== "off"
+    minutes: backend.scheduleMinutes
+    next: backend.scheduleNext
+    held: root.inProgress || !root.connected
+    detailed: root.popupOpen
+    green: root.greenTint
+    onBlinked: function(fast) { planet.blink(fast) }
+  }
+
   Connections {
     target: backend
     function onRotationFinished(ok) {
@@ -176,6 +187,7 @@ BarWidget {
     working: root.working
     pressScale: button.pressScale
     satelliteColor: root.greenTint
+    ringColor: clock.blinking ? clock.tone : tint
     tint: root.look === "on" ? root.greenTint
       : root.look === "failed" || root.look === "lost" ? root.redTint
       : root.look === "off" ? Util.alpha(root.barForeground, 0.5)
@@ -208,6 +220,7 @@ BarWidget {
       width: parent.width
       height: parent.height
       backend: backend
+      clock: clock
       rotationFailed: root.failed
       lost: root.look === "lost"
       working: root.working

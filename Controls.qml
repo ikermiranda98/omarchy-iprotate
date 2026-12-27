@@ -11,6 +11,7 @@ Item {
   id: root
 
   property var backend: null
+  property var clock: null
   readonly property Item searchFocusItem: appList.inputItem
 
   // Set by the bar widget, so the panel and the bar always agree.
@@ -135,6 +136,7 @@ Item {
         id: statusCard
         width: parent.width
         strings: strings
+        clock: root.clock
         loaded: root.hasStatus
         powerOn: root.powerOn
         connected: root.connected
@@ -155,6 +157,18 @@ Item {
         tone: root.positive
         onPowerRequested: function(on) { if (root.backend) root.backend.power(on) }
         onRotateRequested: if (root.backend) root.backend.rotate()
+      }
+
+      ScheduleCard {
+        width: parent.width
+        strings: strings
+        repeat: root.backend && root.backend.scheduleRepeat ? root.backend.scheduleRepeat : "off"
+        minutes: root.backend && root.backend.scheduleMinutes ? root.backend.scheduleMinutes : 30
+        clock: root.clock
+        available: root.canPower
+        foreground: root.fg
+        tone: root.positive
+        onChanged: function(repeat, minutes) { if (root.backend) root.backend.setSchedule(repeat, minutes) }
       }
 
       LinkRow {

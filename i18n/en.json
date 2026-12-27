@@ -53,5 +53,15 @@
   "error.plugin": "Could not change %1. Try again.",
   "error.on": "Could not turn WARP on.",
   "error.off": "Could not turn WARP off.",
-  "error.setup": "Could not open a terminal."
+  "error.setup": "Could not open a terminal.",
+  "schedule.title": "Scheduled rotation",
+  "schedule.off": "Off",
+  "schedule.once": "Rotates once, then switches off",
+  "schedule.on": "Rotates until you switch it off",
+  "schedule.soon": "soon",
+  "schedule.paused": "paused",
+  "schedule.minutes": "%1 min",
+  "schedule.hour": "1 h",
+  "schedule.interval": "Minutes between IP changes",
+  "error.schedule": "The scheduled rotation could not be saved."
 }

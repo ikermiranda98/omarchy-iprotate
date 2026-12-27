@@ -30,22 +30,25 @@ BorderSurface {
   readonly property string sitesState: backend ? String(backend.sitesState || "") : ""
   readonly property bool siteBusy: backend ? backend.busy && backend.busyAction === "site" : false
   readonly property var modes: ["off", "sites", "full"]
+  readonly property var modeNames: modes.map(function(mode) { return root.t("mode." + mode) })
   readonly property int mode: !excluded ? 0 : backend && backend.sitesPaused ? 2 : 1
-  // Position just chosen, shown while the change is being applied.
-  property int wantedMode: -1
-  readonly property int shownMode: wantedMode >= 0 ? wantedMode : mode
+  // Position before a change, shown until the helper reports the apps again:
+  // like any other row, this one only dims while a change is applied.
+  property int heldMode: -1
+  readonly property int shownMode: heldMode >= 0 ? heldMode : mode
+  readonly property bool dimmed: busy && !siteBusy
   readonly property color dim: Util.alpha(foreground, 0.6)
   readonly property bool unfolded: expanded && shownMode === 1
   readonly property bool sitesOff: shownMode === 1 && sites.length > 0 && !warpOn
   // The rule does not match the position, so listed sites may not load or may
   // use the wrong connection.
-  readonly property bool broken: wantedMode < 0 && sites.length > 0
+  readonly property bool broken: heldMode < 0 && sites.length > 0
     && (sitesState === "rule-missing" && mode !== 0 || sitesState === "proxy-down")
   // Shown under the header in any position, folded or not.
   readonly property string notice: modeError !== "" ? modeError : broken ? t("sites.warnBroken") : ""
   // Pointing at another position previews what it does; the current one keeps
   // showing the real state.
-  readonly property int previewMode: modeSwitch.hoveredPosition === shownMode ? -1 : modeSwitch.hoveredPosition
+  readonly property int previewMode: dimmed || modeSwitch.hoveredPosition === shownMode ? -1 : modeSwitch.hoveredPosition
 
   property string modeError: ""
   property string errorText: ""
@@ -54,12 +57,12 @@ BorderSurface {
 
   signal closeRequested()
   signal leaveRequested()
-  signal switchedOff()
 
   implicitHeight: header.height
     + (notice !== "" ? noticeText.implicitHeight + Style.space(8) : 0)
     + (unfolded ? body.implicitHeight + Style.space(8) : 0)
   height: implicitHeight
+  opacity: dimmed ? 0.55 : 1
   clip: true
   radius: Style.cornerRadius
   color: headerMouse.containsMouse && !unfolded
@@ -73,6 +76,18 @@ BorderSurface {
   }
 
   function t(key) { return root.strings ? root.strings.t(key) : key }
+
+  // What Chrome does in a position, given the saved sites.
+  function describe(position) {
+    if (position !== 1)
+      return root.t("mode." + root.modes[position])
+    if (root.sites.length === 0)
+      return root.t("sites.summaryNone")
+    if (root.sitesOff)
+      return root.t("sites.off")
+    return root.sites.length === 1 ? root.t("sites.summaryOne").replace("%1", root.sites[0])
+      : root.t("sites.summaryMany").replace("%1", root.sites.length)
+  }
 
   // Loose match only to offer a suggestion; the backend validates for real.
   function domainFrom(text) {
@@ -123,16 +138,14 @@ BorderSurface {
 
   function reset() {
     root.modeError = ""
-    root.wantedMode = -1
+    root.heldMode = -1
   }
 
   function setMode(position) {
     if (root.busy || !root.backend)
       return
     root.modeError = ""
-    root.wantedMode = position
-    if (position === 0)
-      root.switchedOff()
+    root.heldMode = root.mode
     root.backend.setChromeMode(root.appId, root.modes[position])
   }
 
@@ -162,7 +175,7 @@ BorderSurface {
     ignoreUnknownSignals: true
     function onBusyChanged() {
       if (!root.backend.busy)
-        root.wantedMode = -1
+        root.heldMode = -1
     }
     function onSiteResult(action, site, error) {
       if (error !== "") {
@@ -191,7 +204,6 @@ BorderSurface {
     id: header
     width: parent.width
     height: Style.space(42)
-    opacity: root.busy && !root.siteBusy && root.wantedMode < 0 ? 0.55 : 1
 
     MouseArea {
       id: headerMouse
@@ -253,13 +265,9 @@ BorderSurface {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: root.previewMode >= 0 ? root.t("mode." + root.modes[root.previewMode])
+        text: root.previewMode >= 0 ? root.describe(root.previewMode)
           : root.broken ? root.t("sites.attention")
-          : root.shownMode !== 1 ? root.t("mode." + root.modes[root.shownMode])
-          : root.sitesOff ? root.t("sites.off")
-          : root.sites.length === 0 ? root.t("sites.summaryNone")
-          : root.sites.length === 1 ? root.t("sites.summaryOne").replace("%1", root.sites[0])
-          : root.t("sites.summaryMany").replace("%1", root.sites.length)
+          : root.describe(root.shownMode)
         color: root.broken && root.previewMode < 0 ? root.urgent : root.dim
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
@@ -292,8 +300,11 @@ BorderSurface {
       trackHeight: Math.max(18, Math.round(Style.spacing.controlHeight * 0.75))
       foreground: root.foreground
       accent: root.accent
-      names: root.modes.map(function(mode) { return root.t("mode." + mode) })
-      onSelected: function(position) { root.setMode(position) }
+      names: root.modeNames
+      onSelected: function(position) {
+        root.setMode(position)
+        root.leaveRequested()
+      }
     }
   }
 

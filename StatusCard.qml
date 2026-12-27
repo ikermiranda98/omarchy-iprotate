@@ -31,6 +31,8 @@ BorderSurface {
   property color urgent: Commons.Color.urgent
   property color foreground: Commons.Color.popups.text
   property color tone: Commons.Color.accent
+  // Countdown to the next scheduled change, shown by the planet's ring.
+  property var clock: null
   property var strings: null
 
   signal powerRequested(bool on)
@@ -45,6 +47,11 @@ BorderSurface {
   function t(key) { return strings ? strings.t(key) : "" }
   function celebrate() { planet.celebrate() }
   function shake() { planet.shake() }
+
+  Connections {
+    target: root.clock
+    function onBlinked(fast) { planet.blink(fast) }
+  }
 
   implicitHeight: content.implicitHeight + Style.space(16)
   radius: Style.cornerRadius
@@ -76,6 +83,7 @@ BorderSurface {
         animate: root.animate && root.visible && !Style.reduceMotion
         working: root.working
         satelliteColor: root.tone
+        ringColor: root.clock && root.clock.blinking ? root.clock.tone : tint
         tint: root.working ? root.foreground
           : root.failedText !== "" || root.lost ? root.urgent
           : root.connected ? root.tone

@@ -29,14 +29,14 @@ Column {
   readonly property alias inputItem: filterInput
   // Set when Chrome is excluded from this panel, to open its row next.
   property bool openChromeNext: false
-  // Chrome was just switched off from its own row: keep the row until the
-  // panel closes, so the switch does not vanish under the pointer.
-  property bool keepChrome: false
+  // The last change of Chrome failed: keep its row, even if it is not excluded,
+  // because it says why.
+  property bool chromeFailed: false
   readonly property var chromeApp: {
     var list = root.apps || []
     for (var i = 0; i < list.length; i++)
       if (list[i].excluded && root.isChrome(list[i].id)) return list[i]
-    for (var j = 0; root.keepChrome && j < list.length; j++)
+    for (var j = 0; root.chromeFailed && j < list.length; j++)
       if (list[j].id === chromeRow.appId) return list[j]
     return null
   }
@@ -117,7 +117,7 @@ Column {
       chromeRow.appId = String(root.chromeApp.id)
     if (root.chromeApp === null) {
       chromeRow.expanded = false
-    } else if (root.openChromeNext) {
+    } else if (root.openChromeNext && root.chromeApp.excluded) {
       root.openChromeNext = false
       root.filterText = ""
       filterInput.text = ""
@@ -130,10 +130,12 @@ Column {
     target: root.backend
     ignoreUnknownSignals: true
     function onSiteResult(action, site, error) {
-      if (action !== "mode" || error === "")
+      if (action !== "mode")
+        return
+      root.chromeFailed = error !== ""
+      if (!root.chromeFailed)
         return
       root.openChromeNext = false
-      root.keepChrome = true
       root.filterText = ""
       filterInput.text = ""
     }
@@ -141,7 +143,7 @@ Column {
 
   function reset() {
     root.openChromeNext = false
-    root.keepChrome = false
+    root.chromeFailed = false
     chromeRow.expanded = false
     chromeRow.reset()
     root.filterText = ""
@@ -265,15 +267,25 @@ Column {
     root.selectedId = String(app.id || "")
     if (String(app.kind || "app") === "plugin")
       root.backend.setPluginExcluded(app.id, !app.excluded)
-    else {
-      root.openChromeNext = root.isChrome(app.id) && !app.excluded
-      if (root.isChrome(app.id)) {
-        chromeRow.appId = String(app.id)
-        root.backend.setChromeMode(app.id, app.excluded ? "off" : "sites")
-      } else
-        root.backend.setAppExcluded(app.id, !app.excluded)
-    }
+    else if (root.isChrome(app.id))
+      root.setChromePosition(app, app.excluded ? 0 : 1)
+    else
+      root.backend.setAppExcluded(app.id, !app.excluded)
     filterInput.forceActiveFocus()
+  }
+
+  // Chrome's switch in the search results.
+  function chromePosition(app) {
+    return app.excluded ? chromeRow.shownMode : 0
+  }
+
+  function setChromePosition(app, position) {
+    if (root.busy || !root.backend)
+      return
+    root.selectedId = String(app.id)
+    root.openChromeNext = position === 1 && !app.excluded
+    chromeRow.appId = String(app.id)
+    chromeRow.setMode(position)
   }
 
   function syncSelection() {
@@ -336,6 +348,7 @@ Column {
     appsFlick.contentY = 0
   }
 
+  onAppsChanged: chromeRow.heldMode = -1
   onVisibleAppsChanged: root.syncSelection()
 
   Item {
@@ -483,7 +496,6 @@ Column {
         foreground: root.fg
         accent: root.accent
         onCloseRequested: root.closeRequested()
-        onSwitchedOff: root.keepChrome = true
         onLeaveRequested: filterInput.forceActiveFocus()
       }
 
@@ -498,9 +510,10 @@ Column {
           readonly property bool selectedCursor: root.selectionVisible && index === root.selectedIndex
           readonly property bool hot: rowMouse.containsMouse || selectedCursor
           readonly property bool excluded: !!modelData.excluded
+          readonly property bool chrome: root.isChrome(modelData.id)
 
           width: appsColumn.width
-          height: Style.space(38)
+          height: Style.space(chrome ? 42 : 38)
           radius: Style.cornerRadius
           color: hot
             ? Style.hoverFillFor(root.fg, root.accent)
@@ -563,19 +576,37 @@ Column {
 
             Row {
               id: appNameRow
-              width: Math.max(0, rowContent.width - appIconBox.width - appToggle.width - rowContent.spacing * 2)
+              width: Math.max(0, rowContent.width - appIconBox.width - (appRow.chrome ? chromeSwitch.width : appToggle.width) - rowContent.spacing * 2)
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(5)
 
-              Text {
+              Column {
                 width: Math.max(0, appNameRow.width - (appKindBadge.visible ? appKindBadge.width + appNameRow.spacing : 0))
-                textFormat: Text.PlainText
-                text: String(modelData.name || modelData.id || "")
-                color: appRow.excluded ? root.fg : Util.alpha(root.fg, 0.9)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
-                font.weight: Font.Medium
-                elide: Text.ElideRight
+                spacing: Style.space(1)
+
+                Text {
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  text: String(modelData.name || modelData.id || "")
+                  color: appRow.excluded ? root.fg : Util.alpha(root.fg, 0.9)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.body
+                  font.weight: Font.Medium
+                  elide: Text.ElideRight
+                }
+
+                // What Chrome does now, or would do in the position pointed at.
+                Text {
+                  visible: appRow.chrome
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  text: !appRow.chrome ? "" : chromeRow.describe(!root.busy && chromeSwitch.hoveredPosition >= 0
+                    ? chromeSwitch.hoveredPosition : chromeSwitch.position)
+                  color: root.dim
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                  elide: Text.ElideRight
+                }
               }
 
               BorderSurface {
@@ -602,6 +633,7 @@ Column {
 
             ToggleSwitch {
               id: appToggle
+              visible: !appRow.chrome
               checked: !!modelData.excluded
               trackHeight: Math.max(18, Math.round(Style.spacing.controlHeight * 0.75))
               rounded: Style.cornerRadius > 0
@@ -618,6 +650,24 @@ Column {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.toggleApp(modelData)
+          }
+
+          TriSwitch {
+            id: chromeSwitch
+            visible: appRow.chrome
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+            position: appRow.chrome ? root.chromePosition(modelData) : 0
+            busy: root.busy
+            trackHeight: appToggle.trackHeight
+            foreground: root.fg
+            accent: root.accent
+            names: chromeRow.modeNames
+            onSelected: function(position) {
+              root.setChromePosition(modelData, position)
+              filterInput.forceActiveFocus()
+            }
           }
         }
       }

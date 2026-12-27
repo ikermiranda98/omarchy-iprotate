@@ -28,6 +28,13 @@ Item {
   // Local image file per site, for those whose icon has been fetched.
   property var siteIcons: ({})
 
+  // Scheduled rotation after so many minutes (1 to 60): "off", "once" (then it
+  // switches itself off) or "on" (again and again). `next` is when the next one
+  // is due, or 0 while it is off or WARP is.
+  property string scheduleRepeat: "off"
+  property int scheduleMinutes: 30
+  property double scheduleNext: 0
+
   property string error: ""
   // Last change that failed, until the next one: which one, on what, and why
   // ("busy" or "failed").
@@ -54,6 +61,9 @@ Item {
   function setup() { root.failure = null; root.setupAsked = false; send({ "cmd": "setup" }) }
   function rotate() { send({ "cmd": "rotate" }) }
   function power(on) { send({ "cmd": "power", "on": !!on }) }
+  function setSchedule(repeat, minutes) {
+    send({ "cmd": "set-schedule", "repeat": repeat, "minutes": Math.round(minutes) })
+  }
   function setAppExcluded(id, excluded) {
     send({ "cmd": "set-app", "app": String(id || ""), "excluded": !!excluded })
   }
@@ -101,6 +111,13 @@ Item {
       root.siteIcons = message.data && message.data.icons ? message.data.icons : ({})
       root.sitesPaused = !!(message.data && message.data.paused)
       root.sitesState = message.data ? String(message.data.state || "") : ""
+      return
+    case "schedule":
+      if (message.data) {
+        root.scheduleMinutes = Number(message.data.minutes) || 30
+        root.scheduleNext = Number(message.data.next) || 0
+        root.scheduleRepeat = String(message.data.repeat || "off")
+      }
       return
     case "site-result":
       if (message.error === "sites-needs-setup")

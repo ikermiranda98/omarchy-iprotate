@@ -53,5 +53,15 @@
   "error.plugin": "No se pudo cambiar %1. Inténtalo de nuevo.",
   "error.on": "No se pudo encender WARP.",
   "error.off": "No se pudo apagar WARP.",
-  "error.setup": "No se pudo abrir la terminal."
+  "error.setup": "No se pudo abrir la terminal.",
+  "schedule.title": "Rotación programada",
+  "schedule.off": "Apagada",
+  "schedule.once": "Rota una vez y se apaga",
+  "schedule.on": "Rota sin parar hasta que la apagues",
+  "schedule.soon": "en breve",
+  "schedule.paused": "en pausa",
+  "schedule.minutes": "%1 min",
+  "schedule.hour": "1 h",
+  "schedule.interval": "Minutos entre cambios de IP",
+  "error.schedule": "No se pudo guardar la rotación programada."
 }

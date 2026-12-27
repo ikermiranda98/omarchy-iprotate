@@ -10,7 +10,14 @@ Built with **Rust** (backend), **QML** (Omarchy bar widget) and **Shell**
 
 ## Releases
 
-- **v1.2.2 (current) — WARP-off site connections, self-healing exclusions and
+- **v1.2.3 (current) — Scheduled rotation.** Asks for a new IP by itself after 1
+  to 60 minutes, once or again and again, with an exact countdown in the panel.
+  The planet's ring blinks in green, yellow and red as the time runs out, and
+  fast for the last 20 seconds. The planet is redrawn with a whole ring. Chrome
+  has its three-position switch in the search results too, with a line saying
+  what each position does, and now dims and leaves the excluded list like any
+  other app.
+- **v1.2.2 — WARP-off site connections, self-healing exclusions and
   setup notices.** Listed Chrome sites use the normal connection while WARP is
   switched off, in every switch position; with WARP on they still fail closed
   instead of using the normal address. The Chrome exclusion watcher reacts to
@@ -53,6 +60,7 @@ Built with **Rust** (backend), **QML** (Omarchy bar widget) and **Shell**
 
 - Rotates the WARP egress IP with reconnect retries, tunnel key rotation and a
   guarded re-registration fallback.
+- Rotates by itself on a schedule, once or repeatedly, with a countdown.
 - Blocks IPv4 on the WARP tunnel so egress uses IPv6, with a watchdog that lifts
   the block if IPv6 fails.
 - Turns WARP on and off and shows the current egress address and last rotation
@@ -84,13 +92,21 @@ changes. A middle click asks for a new IP; any other click opens the panel:
   copy it) and when it last changed. Its switch turns WARP on or off and applies
   or removes the IPv4 block.
 - The **round arrow** next to the address asks for a new IP while WARP stays on.
+- **Scheduled rotation** asks for a new IP by itself after 1 to 60 minutes, with
+  a countdown in the panel. Its switch has three positions: off, once (it
+  rotates and switches itself off; if that rotation fails it tries again after
+  the same time) or again and again until you switch it off. The planet's ring
+  blinks every two seconds in green, in yellow for the last 20% of the wait and
+  in red for the last 5%, and fast for the last 20 seconds. The wait starts over
+  after any rotation or change of the time. It never turns WARP on: with WARP
+  off it is paused, and it waits for a steady connection before rotating.
 - **Find an app to exclude** keeps apps and plugins out of WARP in hot.
-- **Google Chrome**, once excluded, has a switch with three positions: all of
-  Chrome rotates (not excluded), only your sites rotate, or nothing in Chrome
-  rotates. In the middle one the row folds open to paste links: those domains
-  and their subdomains use WARP and the rest of the same Chrome profile uses the
-  normal connection. The list is kept in the other two. Each site's icon is
-  downloaded from the site itself, through WARP.
+- **Google Chrome** has a switch with three positions, also in the search
+  results: all of Chrome rotates (not excluded), only your sites rotate, or
+  nothing in Chrome rotates. In the middle one the row folds open to paste
+  links: those domains and their subdomains use WARP and the rest of the same
+  Chrome profile uses the normal connection. The list is kept in the other two.
+  Each site's icon is downloaded from the site itself, through WARP.
 
 Listed sites go through a loopback SOCKS5 proxy (`omarchy-iprotate-sites.service`,
 a user service) that only accepts listed domains. While WARP is on it only leaves
