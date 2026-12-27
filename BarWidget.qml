@@ -128,6 +128,8 @@ BarWidget {
     onBlinked: function(fast) { planet.blink(fast) }
   }
 
+  Addons { id: addons }
+
   Connections {
     target: backend
     function onRotationFinished(ok) {
@@ -221,6 +223,7 @@ BarWidget {
       height: parent.height
       backend: backend
       clock: clock
+      addonCards: addons.cards
       rotationFailed: root.failed
       lost: root.look === "lost"
       working: root.working

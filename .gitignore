@@ -1,3 +1,6 @@
 # Compiled helper binary installed inside the plugin directory.
 /helper/omarchy-iprotate
 /rust/target/
+
+# Add-ons are separate projects.
+/addons/*/

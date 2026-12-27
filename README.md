@@ -10,7 +10,11 @@ Built with **Rust** (backend), **QML** (Omarchy bar widget) and **Shell**
 
 ## Releases
 
-- **v1.2.3 (current) — Scheduled rotation.** Asks for a new IP by itself after 1
+- **v1.2.4 (current) — Add-ons.** ipRotate can show cards from add-ons: separate
+  projects, each with its own installer, that put a folder in `addons/`. It
+  ships with none and looks the same without them. One that fails to load is left
+  out, and updating ipRotate keeps them.
+- **v1.2.3 — Scheduled rotation.** Asks for a new IP by itself after 1
   to 60 minutes, once or again and again, with an exact countdown in the panel.
   The planet's ring blinks in green, yellow and red as the time runs out, and
   fast for the last 20 seconds. The planet is redrawn with a whole ring. Chrome
@@ -67,6 +71,7 @@ Built with **Rust** (backend), **QML** (Omarchy bar widget) and **Shell**
   in the status card.
 - Excludes apps, Omarchy plugins and Chrome in hot through `chromebypass.slice`,
   moving running processes without closing them.
+- Shows cards from separately installed add-ons in its panel.
 
 ## Install
 
@@ -107,6 +112,8 @@ changes. A middle click asks for a new IP; any other click opens the panel:
   links: those domains and their subdomains use WARP and the rest of the same
   Chrome profile uses the normal connection. The list is kept in the other two.
   Each site's icon is downloaded from the site itself, through WARP.
+- **Add-ons**, if you install any, show their card under the scheduled rotation.
+  How to make one is in [addons/README.md](addons/README.md).
 
 Listed sites go through a loopback SOCKS5 proxy (`omarchy-iprotate-sites.service`,
 a user service) that only accepts listed domains. While WARP is on it only leaves

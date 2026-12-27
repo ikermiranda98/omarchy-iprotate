@@ -12,6 +12,8 @@ Item {
 
   property var backend: null
   property var clock: null
+  // Cards of the installed add-ons.
+  property var addonCards: []
   readonly property Item searchFocusItem: appList.inputItem
 
   // Set by the bar widget, so the panel and the bar always agree.
@@ -169,6 +171,15 @@ Item {
         foreground: root.fg
         tone: root.positive
         onChanged: function(repeat, minutes) { if (root.backend) root.backend.setSchedule(repeat, minutes) }
+      }
+
+      Repeater {
+        model: root.addonCards
+        delegate: Loader {
+          required property var modelData
+          width: contentColumn.width
+          sourceComponent: modelData
+        }
       }
 
       LinkRow {
