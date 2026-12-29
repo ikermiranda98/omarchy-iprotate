@@ -158,4 +158,4 @@ being killed.
 
 ## License
 
-GPL-3.0.
+GPL-3.0-only. See [LICENSE](LICENSE) for the full text.
